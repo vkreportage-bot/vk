@@ -40,9 +40,15 @@ export async function POST(request: Request) {
 
   let project;
   try {
+    // New projects appear first in the portfolio.
+    const first = await prisma.project.findFirst({
+      orderBy: { sortOrder: "asc" },
+      select: { sortOrder: true }
+    });
     project = await prisma.project.create({
       data: {
         ...data,
+        sortOrder: (first?.sortOrder ?? 1) - 1,
         categories: {
           connect: categoryIds.map((id) => ({ id }))
         }

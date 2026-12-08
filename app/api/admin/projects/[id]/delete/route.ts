@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
 import { DATABASE_MISSING, UNAUTHORIZED, databaseErrorResponse } from "@/lib/api-errors";
-import { deleteStoredMedia } from "@/lib/media-storage";
+import { deleteUnusedStoredMedia } from "@/lib/media-cleanup";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
@@ -34,32 +34,8 @@ export async function POST(
     return databaseErrorResponse(error);
   }
 
-  // Keep any file still used by another project, an article or the hero.
-  // If that check fails, keep every file rather than risk deleting one in use.
-  let fileUrls: string[] = [];
-  try {
-    const [projects, media, articles, hero] = await Promise.all([
-      prisma.project.findMany({ where: { coverUrl: { in: candidates } }, select: { coverUrl: true } }),
-      prisma.media.findMany({
-        where: { OR: [{ url: { in: candidates } }, { posterUrl: { in: candidates } }] },
-        select: { url: true, posterUrl: true }
-      }),
-      prisma.article.findMany({ where: { coverUrl: { in: candidates } }, select: { coverUrl: true } }),
-      prisma.heroSettings.findMany({ where: { mediaUrl: { in: candidates } }, select: { mediaUrl: true } })
-    ]);
-    const stillUsed = new Set<string | null>([
-      ...projects.map((item) => item.coverUrl),
-      ...media.flatMap((item) => [item.url, item.posterUrl]),
-      ...articles.map((item) => item.coverUrl),
-      ...hero.map((item) => item.mediaUrl)
-    ]);
-    fileUrls = candidates.filter((url) => !stillUsed.has(url));
-  } catch (error) {
-    console.error("[projects] could not check file usage, keeping files", error);
-  }
-
   // The project is gone at this point; file cleanup is best effort.
-  await deleteStoredMedia(fileUrls);
+  await deleteUnusedStoredMedia(candidates);
   revalidatePath("/", "layout");
 
   return NextResponse.redirect(new URL("/admin/projects", request.url), 303);

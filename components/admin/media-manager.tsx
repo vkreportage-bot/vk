@@ -1,7 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2, Upload } from "lucide-react";
+import { GripVertical, Trash2, Upload } from "lucide-react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+  useSortable
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { MediaItem } from "@/types";
 import { uploadMedia } from "@/lib/upload-media-client";
 import { readApiError } from "@/lib/api-error-client";
@@ -19,6 +36,37 @@ export function MediaManager({
   const [videoUrl, setVideoUrl] = useState("");
   const [message, setMessage] = useState("");
   const showError = useAdminError();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  async function onDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+
+    const previous = media;
+    const next = arrayMove(
+      media,
+      media.findIndex((item) => item.id === active.id),
+      media.findIndex((item) => item.id === over.id)
+    );
+    setMedia(next);
+    setMessage("Enregistrement de l’ordre…");
+
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}/media`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: next.map((item) => item.id) })
+      });
+      if (!response.ok) throw await readApiError(response, "Impossible d’enregistrer l’ordre.");
+      setMessage("Ordre enregistré.");
+    } catch (error) {
+      setMedia(previous);
+      setMessage("");
+      showError(error, "Réorganisation impossible");
+    }
+  }
 
   async function refresh() {
     const response = await fetch(`/api/admin/projects/${projectId}/media`);
@@ -62,11 +110,24 @@ export function MediaManager({
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Retirer ce média du projet ?")) return;
-    await fetch(`/api/admin/projects/${projectId}/media?id=${id}`, {
-      method: "DELETE"
-    });
-    await refresh();
+    if (!window.confirm("Supprimer ce média du projet ?")) return;
+
+    const previous = media;
+    setMedia(media.filter((item) => item.id !== id));
+    setMessage("Suppression…");
+
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}/media?id=${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      if (!response.ok) throw await readApiError(response, "Impossible de supprimer le média.");
+      setMessage("Média supprimé.");
+      await refresh();
+    } catch (error) {
+      setMedia(previous);
+      setMessage("");
+      showError(error, "Suppression impossible");
+    }
   }
 
   return (
@@ -112,31 +173,86 @@ export function MediaManager({
       {message ? <p className="mt-3 text-xs text-black/50">{message}</p> : null}
 
       {media.length ? (
-        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {media.map((item, index) => (
-            <li key={item.id} className="group relative">
-              <a href={item.url} target="_blank" rel="noreferrer" title={item.url} className="block">
-                <MediaThumbnail item={item} />
-              </a>
-              <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-black/70">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-              <button
-                type="button"
-                onClick={() => remove(item.id)}
-                className="absolute right-2 top-2 rounded-full bg-white/90 p-2 text-black/70 shadow-sm transition hover:bg-red-50 hover:text-red-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-                aria-label={`Supprimer le média ${index + 1}`}
-              >
-                <Trash2 size={14} />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          {media.length > 1 ? (
+            <p className="mt-6 text-xs text-black/45">
+              Glissez une miniature par sa poignée <GripVertical size={12} className="inline align-[-2px]" /> pour
+              changer l’ordre d’affichage sur le site.
+            </p>
+          ) : null}
+          <DndContext id={`media-${projectId}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={media.map((item) => item.id)} strategy={rectSortingStrategy}>
+              <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {media.map((item, index) => (
+                  <SortableMedia
+                    key={item.id}
+                    item={item}
+                    index={index}
+                    canSort={media.length > 1}
+                    onRemove={() => remove(item.id)}
+                  />
+                ))}
+              </ul>
+            </SortableContext>
+          </DndContext>
+        </>
       ) : (
         <p className="mt-6 rounded-xl bg-black/[0.035] p-5 text-center text-sm text-black/45">
           Aucun média pour l’instant. Ajoutez des photos, des vidéos ou un lien YouTube.
         </p>
       )}
     </div>
+  );
+}
+
+function SortableMedia({
+  item,
+  index,
+  canSort,
+  onRemove
+}: {
+  item: MediaItem;
+  index: number;
+  canSort: boolean;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: item.id });
+
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={`group relative ${isDragging ? "z-10 scale-[1.03] opacity-90 shadow-xl" : ""} rounded-xl transition-shadow`}
+    >
+      <a href={item.url} target="_blank" rel="noreferrer" title={item.url} className="block">
+        <MediaThumbnail item={item} />
+      </a>
+      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-black/70">
+        {String(index + 1).padStart(2, "0")}
+      </span>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="absolute right-2 top-2 rounded-full bg-white/90 p-2 text-black/70 shadow-sm transition hover:bg-red-50 hover:text-red-700"
+        aria-label={`Supprimer le média ${index + 1}`}
+      >
+        <Trash2 size={14} />
+      </button>
+      {canSort ? (
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={`Déplacer le média ${index + 1}`}
+          className={`absolute bottom-2 right-2 touch-none rounded-full bg-white/90 p-2 text-black/70 shadow-sm transition hover:bg-white hover:text-black ${
+            isDragging ? "cursor-grabbing" : "cursor-grab"
+          }`}
+        >
+          <GripVertical size={14} />
+        </button>
+      ) : null}
+    </li>
   );
 }
