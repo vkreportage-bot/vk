@@ -1,6 +1,6 @@
 import type { MediaType } from "@/types";
 
-export const HERO_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+export const HERO_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 export const HERO_VIDEO_MAX_BYTES = 35 * 1024 * 1024;
 export const HERO_VIDEO_MAX_DURATION_SECONDS = 20;
 export const HERO_IMAGE_MIN_WIDTH = 1600;
