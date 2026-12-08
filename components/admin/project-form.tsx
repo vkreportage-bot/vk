@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus, Upload } from "lucide-react";
 import type { Category, Project } from "@/types";
 import { slugify } from "@/lib/utils";
+import { uploadMedia } from "@/lib/upload-media-client";
 
 export function ProjectForm({
   categories,
@@ -22,25 +23,11 @@ export function ProjectForm({
     [project]
   );
 
-  async function uploadFile(file: File) {
-    const body = new FormData();
-    body.append("file", file);
-
-    const response = await fetch("/api/admin/media", {
-      method: "POST",
-      body
-    });
-    const data = await response.json();
-
-    if (!response.ok) throw new Error(data.error || "Upload failed");
-    return data.url as string;
-  }
-
   async function onCover(file?: File) {
     if (!file) return;
     try {
       setMessage("Upload…");
-      setCoverUrl(await uploadFile(file));
+      setCoverUrl(await uploadMedia(file));
       setMessage("Média envoyé.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Erreur upload.");

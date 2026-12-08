@@ -5,6 +5,7 @@ import { ExternalLink, Eye, Trash2, Upload } from "lucide-react";
 import { BlogContent } from "@/components/blog-content";
 import { slugify } from "@/lib/utils";
 import type { Article } from "@/types";
+import { uploadMedia } from "@/lib/upload-media-client";
 
 export function ArticleForm({ article }: { article?: Article }) {
   const [title, setTitle] = useState(article?.title ?? "");
@@ -13,26 +14,12 @@ export function ArticleForm({ article }: { article?: Article }) {
   const [coverUrl, setCoverUrl] = useState(article?.coverUrl ?? "");
   const [message, setMessage] = useState("");
 
-  async function uploadFile(file: File) {
-    const body = new FormData();
-    body.append("file", file);
-
-    const response = await fetch("/api/admin/media", {
-      method: "POST",
-      body
-    });
-    const data = await response.json();
-
-    if (!response.ok) throw new Error(data.error || "Upload failed");
-    return data.url as string;
-  }
-
   async function onCover(file?: File) {
     if (!file) return;
 
     try {
       setMessage("Upload…");
-      setCoverUrl(await uploadFile(file));
+      setCoverUrl(await uploadMedia(file));
       setMessage("Image envoyée.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Erreur upload.");

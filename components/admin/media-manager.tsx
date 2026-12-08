@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, Upload } from "lucide-react";
 import type { MediaItem } from "@/types";
+import { uploadMedia } from "@/lib/upload-media-client";
 
 export function MediaManager({
   projectId,
@@ -39,21 +40,16 @@ export function MediaManager({
     if (!file) return;
     setMessage("Upload…");
 
-    const body = new FormData();
-    body.append("file", file);
-    const uploadResponse = await fetch("/api/admin/media", {
-      method: "POST",
-      body
-    });
-    const uploadData = await uploadResponse.json();
-
-    if (!uploadResponse.ok) {
-      setMessage(uploadData.error || "Erreur upload.");
+    let url: string;
+    try {
+      url = await uploadMedia(file);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Erreur upload.");
       return;
     }
 
     try {
-      await addUrl(file.type.startsWith("video/") ? "VIDEO" : "IMAGE", uploadData.url);
+      await addUrl(file.type.startsWith("video/") ? "VIDEO" : "IMAGE", url);
       setMessage("Média ajouté.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Erreur.");

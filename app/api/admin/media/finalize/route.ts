@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { isAdmin } from "@/lib/auth";
+import { finalizeMediaUpload } from "@/lib/media-storage";
+
+// Downloading and re-encoding a large photo can take a few seconds.
+export const maxDuration = 60;
+
+export async function POST(request: Request) {
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = (await request.json()) as { objectPath?: unknown };
+    const url = await finalizeMediaUpload(
+      typeof body.objectPath === "string" ? body.objectPath : ""
+    );
+    return NextResponse.json({ url });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Could not process upload." },
+      { status: 400 }
+    );
+  }
+}
