@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // libheif ships a large WebAssembly bundle; load it from node_modules as-is.
+  serverExternalPackages: ["heic-decode", "libheif-js"],
   images: {
     remotePatterns: [
       {

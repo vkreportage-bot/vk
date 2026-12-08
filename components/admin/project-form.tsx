@@ -140,7 +140,7 @@ export function ProjectForm({
             Photo
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,.heic,.heif"
               className="hidden"
               onChange={(event) => onCover(event.target.files?.[0])}
             />

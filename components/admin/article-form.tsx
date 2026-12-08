@@ -130,7 +130,7 @@ export function ArticleForm({ article }: { article?: Article }) {
                 <Upload size={15} /> Photo
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.heic,.heif"
                   className="hidden"
                   onChange={(event) => onCover(event.target.files?.[0])}
                 />

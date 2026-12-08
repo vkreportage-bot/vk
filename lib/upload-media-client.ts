@@ -13,7 +13,22 @@ async function readJson(response: Response) {
   }
 }
 
-export async function uploadMedia(file: File): Promise<string> {
+const MIME_BY_EXTENSION: Record<string, string> = {
+  heic: "image/heic",
+  heif: "image/heif",
+  mov: "video/quicktime"
+};
+
+/** Some browsers (e.g. Chrome on Windows) leave the type empty for HEIC/MOV. */
+function withMimeType(file: File) {
+  if (file.type) return file;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const type = MIME_BY_EXTENSION[extension];
+  return type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file;
+}
+
+export async function uploadMedia(original: File): Promise<string> {
+  const file = withMimeType(original);
   const prepareResponse = await fetch("/api/admin/media/upload-url", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

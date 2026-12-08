@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import decodeHeic from "heic-decode";
 import sharp from "sharp";
 
 const allowedTypes = new Set([
@@ -9,6 +10,8 @@ const allowedTypes = new Set([
   "image/webp",
   "image/avif",
   "image/gif",
+  "image/heic",
+  "image/heif",
   "video/mp4",
   "video/webm",
   "video/quicktime"
@@ -20,6 +23,8 @@ const extensionByMime: Record<string, string> = {
   "image/webp": ".webp",
   "image/avif": ".avif",
   "image/gif": ".gif",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov"
@@ -38,7 +43,7 @@ export const IMAGE_WEBP_QUALITY = 78;
 /** Raw images uploaded straight from the browser wait here until converted. */
 const INCOMING_PREFIX = "incoming/";
 const INCOMING_PATH_PATTERN =
-  /^incoming\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|avif|gif)$/;
+  /^incoming\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|avif|gif|heic|heif)$/;
 
 type PreparedMedia = {
   buffer: Buffer;
@@ -67,7 +72,7 @@ function getMaxUploadBytes() {
 
 function validateMediaMeta(file: { type: string; size: number }) {
   if (!allowedTypes.has(file.type)) {
-    throw new Error("Format non pris en charge. Utilisez JPG, PNG, WebP, AVIF, GIF, MP4, WebM ou MOV.");
+    throw new Error("Format non pris en charge. Utilisez JPG, PNG, WebP, AVIF, HEIC, GIF, MP4, WebM ou MOV.");
   }
 
   const { maxMb, maxBytes } = getMaxUploadBytes();
@@ -91,21 +96,39 @@ export type ImageOptions = {
 
 const ANIMATED_NOT_ALLOWED = "Les GIF et images animées ne sont pas acceptés ici.";
 
+const UNREADABLE_IMAGE = "L’image n’a pas pu être traitée. Le fichier est peut-être endommagé.";
+
+/**
+ * iPhone HEIC/HEIF photos use HEVC, which the prebuilt sharp cannot decode.
+ * Decode them with libheif (WebAssembly) to raw pixels first; libheif already
+ * applies the stored rotation, so no EXIF auto-rotate is needed afterwards.
+ */
+async function decodeHevcImage(input: Buffer) {
+  const { width, height, data } = await decodeHeic({ buffer: input });
+  return sharp(Buffer.from(data.buffer, data.byteOffset, data.byteLength), {
+    raw: { width, height, channels: 4 }
+  });
+}
+
 async function convertImageToWebp(input: Buffer, { stillImagesOnly = false }: ImageOptions = {}) {
   let pages = 1;
   let format: string | undefined;
+  let compression: string | undefined;
   try {
-    ({ pages = 1, format } = await sharp(input).metadata());
+    ({ pages = 1, format, compression } = await sharp(input).metadata());
   } catch {
-    throw new Error("L’image n’a pas pu être traitée. Le fichier est peut-être endommagé.");
+    throw new Error(UNREADABLE_IMAGE);
   }
 
-  if (stillImagesOnly && (pages > 1 || format === "gif")) {
+  const isHevc = format === "heif" && compression === "hevc";
+  const isAnimated = pages > 1 && !isHevc;
+
+  if (stillImagesOnly && (isAnimated || format === "gif")) {
     throw new Error(ANIMATED_NOT_ALLOWED);
   }
 
   try {
-    if (pages > 1) {
+    if (isAnimated) {
       // Animated GIF/WebP: keep every frame, delays and loop count.
       return await sharp(input, { animated: true, failOn: "error" })
         .resize({
@@ -118,8 +141,11 @@ async function convertImageToWebp(input: Buffer, { stillImagesOnly = false }: Im
         .toBuffer();
     }
 
-    return await sharp(input, { failOn: "error" })
-      .rotate()
+    const image = isHevc
+      ? await decodeHevcImage(input)
+      : sharp(input, { failOn: "error" }).rotate();
+
+    return await image
       .resize({
         width: IMAGE_MAX_EDGE,
         height: IMAGE_MAX_EDGE,
@@ -129,7 +155,7 @@ async function convertImageToWebp(input: Buffer, { stillImagesOnly = false }: Im
       .webp({ quality: IMAGE_WEBP_QUALITY, effort: 5 })
       .toBuffer();
   } catch {
-    throw new Error("L’image n’a pas pu être traitée. Le fichier est peut-être endommagé.");
+    throw new Error(UNREADABLE_IMAGE);
   }
 }
 

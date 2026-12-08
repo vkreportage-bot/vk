@@ -140,7 +140,7 @@ export function MediaManager({
           Upload photo / vidéo
           <input
             type="file"
-            accept="image/*,video/mp4,video/webm,video/quicktime"
+            accept="image/*,.heic,.heif,video/mp4,video/webm,video/quicktime"
             className="hidden"
             onChange={(event) => upload(event.target.files?.[0])}
           />
