@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
+import { DATABASE_MISSING, UNAUTHORIZED, databaseErrorResponse, validationErrorResponse } from "@/lib/api-errors";
 import { prisma } from "@/lib/prisma";
 import { articleSchema } from "@/lib/schemas";
 
@@ -33,31 +34,33 @@ function publicationDate(published: boolean, value: string | null) {
 
 export async function POST(request: Request) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(UNAUTHORIZED, { status: 401 });
   }
 
   if (!process.env.DATABASE_URL) {
-    return NextResponse.json(
-      { error: "DATABASE_URL is required to create articles." },
-      { status: 503 }
-    );
+    return NextResponse.json(DATABASE_MISSING, { status: 503 });
   }
 
   const form = await request.formData();
   const result = articleSchema.safeParse(parseArticleForm(form));
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+    return validationErrorResponse(result.error);
   }
 
   const { publishedAt, ...data } = result.data;
 
-  const article = await prisma.article.create({
-    data: {
-      ...data,
-      publishedAt: publicationDate(data.published, publishedAt)
-    }
-  });
+  let article;
+  try {
+    article = await prisma.article.create({
+      data: {
+        ...data,
+        publishedAt: publicationDate(data.published, publishedAt)
+      }
+    });
+  } catch (error) {
+    return databaseErrorResponse(error);
+  }
 
   return NextResponse.redirect(
     new URL(`/admin/blog/${article.slug}`, request.url),

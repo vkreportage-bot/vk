@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const url = await saveMediaLocally(file);
+    const url = await saveMediaLocally(file, { stillImagesOnly: true });
     return NextResponse.json({ url });
   } catch (error) {
     return NextResponse.json(

@@ -6,6 +6,8 @@ import { BlogContent } from "@/components/blog-content";
 import { slugify } from "@/lib/utils";
 import type { Article } from "@/types";
 import { uploadMedia } from "@/lib/upload-media-client";
+import { AdminForm } from "@/components/admin/admin-form";
+import { useAdminError } from "@/components/admin/error-dialog";
 
 export function ArticleForm({ article }: { article?: Article }) {
   const [title, setTitle] = useState(article?.title ?? "");
@@ -13,6 +15,7 @@ export function ArticleForm({ article }: { article?: Article }) {
   const [content, setContent] = useState(article?.content ?? "");
   const [coverUrl, setCoverUrl] = useState(article?.coverUrl ?? "");
   const [message, setMessage] = useState("");
+  const showError = useAdminError();
 
   async function onCover(file?: File) {
     if (!file) return;
@@ -22,15 +25,15 @@ export function ArticleForm({ article }: { article?: Article }) {
       setCoverUrl(await uploadMedia(file));
       setMessage("Image envoyée.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erreur upload.");
+      setMessage("");
+      showError(error, "Upload impossible");
     }
   }
 
   return (
     <div className="space-y-6">
-      <form
+      <AdminForm
         action={article ? `/api/admin/blog/${article.id}` : "/api/admin/blog"}
-        method="post"
         className="space-y-7 rounded-2xl border border-black/10 bg-white p-6 md:p-8"
       >
         <div className="grid gap-5 sm:grid-cols-2">
@@ -243,17 +246,13 @@ export function ArticleForm({ article }: { article?: Article }) {
             </button>
           </div>
         </div>
-      </form>
+      </AdminForm>
 
       {article ? (
-        <form
+        <AdminForm
           action={`/api/admin/blog/${article.id}/delete`}
-          method="post"
-          onSubmit={(event) => {
-            if (!window.confirm("Supprimer définitivement cet article ?")) {
-              event.preventDefault();
-            }
-          }}
+          beforeSubmit={() => window.confirm("Supprimer définitivement cet article ?")}
+          errorTitle="Suppression impossible"
           className="flex justify-end"
         >
           <button
@@ -262,7 +261,7 @@ export function ArticleForm({ article }: { article?: Article }) {
           >
             <Trash2 size={15} /> Supprimer l’article
           </button>
-        </form>
+        </AdminForm>
       ) : null}
     </div>
   );

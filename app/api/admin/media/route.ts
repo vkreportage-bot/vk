@@ -4,7 +4,7 @@ import { saveMediaLocally } from "@/lib/media-storage";
 
 export async function POST(request: Request) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Session expirée. Reconnectez-vous." }, { status: 401 });
   }
 
   try {
@@ -12,14 +12,14 @@ export async function POST(request: Request) {
     const file = form.get("file");
 
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: "Missing file." }, { status: 400 });
+      return NextResponse.json({ error: "Fichier manquant." }, { status: 400 });
     }
 
     const url = await saveMediaLocally(file);
     return NextResponse.json({ url });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Upload error." },
+      { error: error instanceof Error ? error.message : "Upload impossible." },
       { status: 400 }
     );
   }

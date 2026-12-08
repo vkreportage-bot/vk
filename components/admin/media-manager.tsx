@@ -4,6 +4,9 @@ import { useState } from "react";
 import { Trash2, Upload } from "lucide-react";
 import type { MediaItem } from "@/types";
 import { uploadMedia } from "@/lib/upload-media-client";
+import { readApiError } from "@/lib/api-error-client";
+import { useAdminError } from "@/components/admin/error-dialog";
+import { MediaThumbnail } from "@/components/admin/media-thumbnail";
 
 export function MediaManager({
   projectId,
@@ -15,6 +18,7 @@ export function MediaManager({
   const [media, setMedia] = useState(initialMedia);
   const [videoUrl, setVideoUrl] = useState("");
   const [message, setMessage] = useState("");
+  const showError = useAdminError();
 
   async function refresh() {
     const response = await fetch(`/api/admin/projects/${projectId}/media`);
@@ -29,8 +33,7 @@ export function MediaManager({
     });
 
     if (!response.ok) {
-      const data = await response.json();
-      throw new Error(data.error || "Impossible d'ajouter le média.");
+      throw await readApiError(response, "Impossible d’ajouter le média.");
     }
 
     await refresh();
@@ -44,7 +47,8 @@ export function MediaManager({
     try {
       url = await uploadMedia(file);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erreur upload.");
+      setMessage("");
+      showError(error, "Upload impossible");
       return;
     }
 
@@ -52,11 +56,13 @@ export function MediaManager({
       await addUrl(file.type.startsWith("video/") ? "VIDEO" : "IMAGE", url);
       setMessage("Média ajouté.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erreur.");
+      setMessage("");
+      showError(error, "Ajout impossible");
     }
   }
 
   async function remove(id: string) {
+    if (!window.confirm("Retirer ce média du projet ?")) return;
     await fetch(`/api/admin/projects/${projectId}/media?id=${id}`, {
       method: "DELETE"
     });
@@ -88,7 +94,8 @@ export function MediaManager({
               await addUrl("VIDEO", videoUrl);
               setVideoUrl("");
             } catch (error) {
-              setMessage(error instanceof Error ? error.message : "Erreur.");
+              setMessage("");
+              showError(error, "Ajout impossible");
             }
           }}
         >
@@ -104,24 +111,32 @@ export function MediaManager({
 
       {message ? <p className="mt-3 text-xs text-black/50">{message}</p> : null}
 
-      <div className="mt-6 divide-y divide-black/10">
-        {media.map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-4 py-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold">{item.type}</p>
-              <p className="truncate text-sm text-black/50">{item.url}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => remove(item.id)}
-              className="rounded-lg border border-black/10 p-2"
-              aria-label="Supprimer"
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        ))}
-      </div>
+      {media.length ? (
+        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {media.map((item, index) => (
+            <li key={item.id} className="group relative">
+              <a href={item.url} target="_blank" rel="noreferrer" title={item.url} className="block">
+                <MediaThumbnail item={item} />
+              </a>
+              <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-black/70">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                onClick={() => remove(item.id)}
+                className="absolute right-2 top-2 rounded-full bg-white/90 p-2 text-black/70 shadow-sm transition hover:bg-red-50 hover:text-red-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                aria-label={`Supprimer le média ${index + 1}`}
+              >
+                <Trash2 size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-6 rounded-xl bg-black/[0.035] p-5 text-center text-sm text-black/45">
+          Aucun média pour l’instant. Ajoutez des photos, des vidéos ou un lien YouTube.
+        </p>
+      )}
     </div>
   );
 }

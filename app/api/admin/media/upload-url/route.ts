@@ -4,7 +4,7 @@ import { createMediaUploadTarget } from "@/lib/media-storage";
 
 export async function POST(request: Request) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Session expirée. Reconnectez-vous." }, { status: 401 });
   }
 
   try {
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return NextResponse.json(target);
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not prepare upload." },
+      { error: error instanceof Error ? error.message : "Impossible de préparer l’upload." },
       { status: 400 }
     );
   }

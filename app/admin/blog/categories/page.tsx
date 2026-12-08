@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { isAdmin } from "@/lib/auth";
 import { getCategories } from "@/lib/repository";
+import { AdminForm } from "@/components/admin/admin-form";
 
 export default async function CategoriesPage() {
   if (!(await isAdmin())) redirect("/admin/login");
@@ -18,11 +19,11 @@ export default async function CategoriesPage() {
       <section className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)]">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-black/35">Nouvelle catégorie</p>
-          <form action="/api/admin/categories" method="post" className="mt-5 space-y-5">
+          <AdminForm action="/api/admin/categories" className="mt-5 space-y-5">
             <label className="block"><span className="text-xs font-medium text-black/55">Nom</span><input name="name" required placeholder="Mariages" className="mt-2 w-full border-0 border-b border-black/15 bg-transparent px-0 py-3 text-base outline-none transition placeholder:text-black/20 focus:border-black" /></label>
             <label className="block"><span className="text-xs font-medium text-black/55">Slug</span><input name="slug" required placeholder="mariages" className="mt-2 w-full border-0 border-b border-black/15 bg-transparent px-0 py-3 font-mono text-sm outline-none transition placeholder:text-black/20 focus:border-black" /></label>
             <button className="inline-flex min-h-11 items-center gap-2 rounded-full bg-black px-5 text-sm font-medium text-white transition hover:bg-black/80"><Plus size={16} /> Créer la catégorie</button>
-          </form>
+          </AdminForm>
         </div>
 
         <div>

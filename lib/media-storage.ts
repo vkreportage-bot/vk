@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -67,12 +67,12 @@ function getMaxUploadBytes() {
 
 function validateMediaMeta(file: { type: string; size: number }) {
   if (!allowedTypes.has(file.type)) {
-    throw new Error("Unsupported media type.");
+    throw new Error("Format non pris en charge. Utilisez JPG, PNG, WebP, AVIF, GIF, MP4, WebM ou MOV.");
   }
 
   const { maxMb, maxBytes } = getMaxUploadBytes();
   if (!Number.isFinite(file.size) || file.size <= 0 || file.size > maxBytes) {
-    throw new Error(`File exceeds ${maxMb} MB or is empty.`);
+    throw new Error(`Le fichier est vide ou dépasse ${maxMb} Mo.`);
   }
 }
 
@@ -84,10 +84,27 @@ function getStorageMode() {
   return storageMode;
 }
 
-async function convertImageToWebp(input: Buffer) {
-  try {
-    const { pages = 1 } = await sharp(input).metadata();
+export type ImageOptions = {
+  /** Reject GIFs and animated images (used by the hero). */
+  stillImagesOnly?: boolean;
+};
 
+const ANIMATED_NOT_ALLOWED = "Les GIF et images animées ne sont pas acceptés ici.";
+
+async function convertImageToWebp(input: Buffer, { stillImagesOnly = false }: ImageOptions = {}) {
+  let pages = 1;
+  let format: string | undefined;
+  try {
+    ({ pages = 1, format } = await sharp(input).metadata());
+  } catch {
+    throw new Error("L’image n’a pas pu être traitée. Le fichier est peut-être endommagé.");
+  }
+
+  if (stillImagesOnly && (pages > 1 || format === "gif")) {
+    throw new Error(ANIMATED_NOT_ALLOWED);
+  }
+
+  try {
     if (pages > 1) {
       // Animated GIF/WebP: keep every frame, delays and loop count.
       return await sharp(input, { animated: true, failOn: "error" })
@@ -112,7 +129,7 @@ async function convertImageToWebp(input: Buffer) {
       .webp({ quality: IMAGE_WEBP_QUALITY, effort: 5 })
       .toBuffer();
   } catch {
-    throw new Error("Image could not be processed. Is the file corrupted?");
+    throw new Error("L’image n’a pas pu être traitée. Le fichier est peut-être endommagé.");
   }
 }
 
@@ -120,7 +137,10 @@ async function convertImageToWebp(input: Buffer) {
  * Images are re-encoded to WebP (EXIF orientation applied, metadata stripped,
  * longest edge capped). Videos are stored untouched.
  */
-export async function prepareMedia(file: File): Promise<PreparedMedia> {
+export async function prepareMedia(
+  file: File,
+  options: ImageOptions = {}
+): Promise<PreparedMedia> {
   const input = Buffer.from(await file.arrayBuffer());
 
   if (!file.type.startsWith("image/")) {
@@ -133,7 +153,7 @@ export async function prepareMedia(file: File): Promise<PreparedMedia> {
   }
 
   return {
-    buffer: await convertImageToWebp(input),
+    buffer: await convertImageToWebp(input, options),
     contentType: "image/webp",
     extension: ".webp"
   };
@@ -174,6 +194,8 @@ function getSupabaseConfig() {
   return {
     key,
     storageBase,
+    bucketUrl: `${storageBase}/object/${encodedBucket}`,
+    publicPrefix: `${storageBase}/object/public/${encodedBucket}/`,
     objectUrl: (objectPath: string) =>
       `${storageBase}/object/${encodedBucket}/${encodeStoragePath(objectPath)}`,
     publicUrl: (objectPath: string) =>
@@ -221,7 +243,7 @@ async function uploadBufferToSupabase(media: PreparedMedia, objectPath: string) 
   });
 
   if (!response.ok) {
-    throw new Error(await readSupabaseError(response, "Supabase media upload failed."));
+    throw new Error(await readSupabaseError(response, "L’enregistrement dans le stockage a échoué."));
   }
 
   return supabase.publicUrl(objectPath);
@@ -303,15 +325,22 @@ export async function createMediaUploadTarget(file: {
 }
 
 /**
- * Step 2 for images: download the raw upload, convert it to WebP, store the
- * result in `uploads/` and delete the original. Returns the public URL.
+ * Step 2 for images: download the raw upload from `incoming/`, convert it to
+ * WebP, store the result under `destinationPrefix` and delete the original.
+ * Returns the public URL.
  */
-export async function finalizeMediaUpload(objectPath: string) {
+export async function finalizeMediaUpload(
+  objectPath: string,
+  {
+    destinationPrefix = "uploads/",
+    ...imageOptions
+  }: ImageOptions & { destinationPrefix?: "uploads/" | "hero/" } = {}
+) {
   if (getStorageMode() !== "supabase") {
     throw new Error("Finalize is only available with MEDIA_STORAGE=supabase.");
   }
   if (!INCOMING_PATH_PATTERN.test(objectPath)) {
-    throw new Error("Invalid upload path.");
+    throw new Error("Chemin d’upload invalide.");
   }
 
   const supabase = getSupabaseConfig();
@@ -322,25 +351,25 @@ export async function finalizeMediaUpload(objectPath: string) {
     cache: "no-store"
   });
   if (!download.ok) {
-    throw new Error(await readSupabaseError(download, "Uploaded file not found."));
+    throw new Error(await readSupabaseError(download, "Fichier envoyé introuvable. Réessayez l’upload."));
   }
 
   const declaredSize = Number(download.headers.get("content-length") || 0);
   if (declaredSize > maxBytes) {
-    throw new Error(`File exceeds ${maxMb} MB.`);
+    throw new Error(`Le fichier dépasse ${maxMb} Mo.`);
   }
   const input = Buffer.from(await download.arrayBuffer());
   if (input.length === 0 || input.length > maxBytes) {
-    throw new Error(`File exceeds ${maxMb} MB or is empty.`);
+    throw new Error(`Le fichier est vide ou dépasse ${maxMb} Mo.`);
   }
 
   try {
     const media: PreparedMedia = {
-      buffer: await convertImageToWebp(input),
+      buffer: await convertImageToWebp(input, imageOptions),
       contentType: "image/webp",
       extension: ".webp"
     };
-    return await uploadBufferToSupabase(media, `uploads/${randomUUID()}.webp`);
+    return await uploadBufferToSupabase(media, `${destinationPrefix}${randomUUID()}.webp`);
   } finally {
     // The raw original is never kept, whether conversion succeeded or not.
     await fetch(supabase.objectUrl(objectPath), {
@@ -371,13 +400,58 @@ async function saveLocally(media: PreparedMedia) {
  * Upload through the server (multipart body). Fine in local development; on
  * Vercel prefer createMediaUploadTarget, as request bodies are capped ~4.5 MB.
  */
-export async function saveMediaLocally(file: File) {
+export async function saveMediaLocally(file: File, options: ImageOptions = {}) {
   validateMediaMeta(file);
 
   const storageMode = getStorageMode();
-  const media = await prepareMedia(file);
+  const media = await prepareMedia(file, options);
 
   return storageMode === "local"
     ? saveLocally(media)
     : uploadBufferToSupabase(media, `uploads/${randomUUID()}${media.extension}`);
+}
+
+/**
+ * Best-effort removal of files this site stored (Supabase `uploads/` or
+ * `hero/`, or local `/uploads/`). URLs from elsewhere (YouTube, Unsplash…)
+ * are ignored. Never throws: returns how many files were targeted.
+ */
+export async function deleteStoredMedia(urls: Array<string | null | undefined>) {
+  const unique = [...new Set(urls.filter((url): url is string => Boolean(url)))];
+  if (!unique.length) return 0;
+
+  try {
+    if (getStorageMode() === "local") {
+      const names = unique
+        .filter((url) => /^\/uploads\/[\w.-]+$/.test(url))
+        .map((url) => path.basename(url));
+      await Promise.all(
+        names.map((name) =>
+          unlink(path.join(process.cwd(), "public", "uploads", name)).catch(() => undefined)
+        )
+      );
+      return names.length;
+    }
+
+    const supabase = getSupabaseConfig();
+    const objectPaths = unique
+      .filter((url) => url.startsWith(supabase.publicPrefix))
+      .map((url) => decodeURIComponent(url.slice(supabase.publicPrefix.length).split("?")[0]))
+      .filter((objectPath) => /^(uploads|hero)\/[\w.-]+$/.test(objectPath));
+    if (!objectPaths.length) return 0;
+
+    const response = await fetch(supabase.bucketUrl, {
+      method: "DELETE",
+      headers: supabaseHeaders(supabase.key, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ prefixes: objectPaths }),
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      console.error("[media] storage cleanup failed", response.status, await response.text());
+    }
+    return objectPaths.length;
+  } catch (error) {
+    console.error("[media] storage cleanup failed", error);
+    return 0;
+  }
 }

@@ -14,6 +14,7 @@ import {
   Tags
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdminErrorProvider } from "@/components/admin/error-dialog";
 
 const navigation = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -54,6 +55,7 @@ export function AdminShell({
   const currentLabel = pageLabel(pathname);
 
   return (
+    <AdminErrorProvider>
     <div className="min-h-dvh bg-[#f3f2ee] text-[#111]">
       <div className="mx-auto grid min-h-dvh w-full max-w-[1600px] lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="hidden min-h-dvh border-r border-black/10 px-5 py-6 lg:flex lg:flex-col">
@@ -222,5 +224,6 @@ export function AdminShell({
         </div>
       </nav>
     </div>
+    </AdminErrorProvider>
   );
 }

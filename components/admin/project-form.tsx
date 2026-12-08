@@ -5,6 +5,9 @@ import { Plus, Upload } from "lucide-react";
 import type { Category, Project } from "@/types";
 import { slugify } from "@/lib/utils";
 import { uploadMedia } from "@/lib/upload-media-client";
+import { AdminForm } from "@/components/admin/admin-form";
+import { useAdminError } from "@/components/admin/error-dialog";
+import { MediaThumbnail } from "@/components/admin/media-thumbnail";
 
 export function ProjectForm({
   categories,
@@ -17,6 +20,7 @@ export function ProjectForm({
   const [slug, setSlug] = useState(project?.slug ?? "");
   const [coverUrl, setCoverUrl] = useState(project?.coverUrl ?? "");
   const [message, setMessage] = useState("");
+  const showError = useAdminError();
 
   const initialCategoryIds = useMemo(
     () => new Set(project?.categories.map((item) => item.id) ?? []),
@@ -30,14 +34,14 @@ export function ProjectForm({
       setCoverUrl(await uploadMedia(file));
       setMessage("Média envoyé.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erreur upload.");
+      setMessage("");
+      showError(error, "Upload impossible");
     }
   }
 
   return (
-    <form
+    <AdminForm
       action={project ? `/api/admin/projects/${project.id}` : "/api/admin/projects"}
-      method="post"
       className="space-y-6 rounded-2xl border border-black/10 bg-white p-6"
     >
       <input type="hidden" name="_method" value={project ? "PATCH" : "POST"} />
@@ -143,6 +147,11 @@ export function ProjectForm({
           </label>
         </div>
         {message ? <p className="mt-2 text-xs text-black/50">{message}</p> : null}
+        {coverUrl ? (
+          <div className="mt-3 w-40">
+            <MediaThumbnail item={{ type: "IMAGE", url: coverUrl, alt: "Couverture" }} />
+          </div>
+        ) : null}
       </div>
 
       <fieldset>
@@ -197,6 +206,6 @@ export function ProjectForm({
       <button className="rounded-lg bg-black px-5 py-3 text-sm font-semibold text-white">
         {project ? "Enregistrer" : "Créer le projet"}
       </button>
-    </form>
+    </AdminForm>
   );
 }

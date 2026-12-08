@@ -249,6 +249,22 @@ export function HeroForm({
       throw new Error("Le type de média retourné par le serveur est incohérent.");
     }
 
+    if (prepared.needsFinalize) {
+      setStatus({ kind: "info", text: "Optimisation de l’image…" });
+      const finalizeResponse = await fetch("/api/admin/hero/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectPath: prepared.objectPath })
+      });
+      const finalized = await finalizeResponse.json().catch(() => ({}));
+
+      if (!finalizeResponse.ok) {
+        throw new Error(finalized.error || "Conversion de l’image impossible.");
+      }
+
+      return finalized.url as string;
+    }
+
     return prepared.publicUrl as string;
   }
 

@@ -132,7 +132,9 @@ export async function POST(request: Request) {
 
     const supabaseOrigin = getSupabaseOrigin(supabaseUrl);
     const storageBase = `${supabaseOrigin}/storage/v1`;
-    const objectPath = `hero/${randomUUID()}.${extension}`;
+    // Images land in incoming/ and are converted to WebP by /api/admin/hero/finalize.
+    const needsFinalize = mediaType === "IMAGE";
+    const objectPath = `${needsFinalize ? "incoming" : "hero"}/${randomUUID()}.${extension}`;
     const encodedBucket = encodeURIComponent(bucket);
     const encodedPath = encodeStoragePath(objectPath);
     const signedUploadPath = `/object/upload/sign/${encodedBucket}/${encodedPath}`;
@@ -190,8 +192,9 @@ export async function POST(request: Request) {
       mode: "supabase",
       mediaType,
       signedUrl,
-      publicUrl,
-      objectPath
+      publicUrl: needsFinalize ? null : publicUrl,
+      objectPath,
+      needsFinalize
     });
   } catch (error) {
     return NextResponse.json(

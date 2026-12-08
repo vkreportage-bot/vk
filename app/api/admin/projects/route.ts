@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
+import { DATABASE_MISSING, UNAUTHORIZED, databaseErrorResponse, validationErrorResponse } from "@/lib/api-errors";
 import { prisma } from "@/lib/prisma";
 import { projectSchema } from "@/lib/schemas";
 
@@ -21,33 +22,35 @@ function parseProjectForm(form: FormData) {
 
 export async function POST(request: Request) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(UNAUTHORIZED, { status: 401 });
   }
 
   if (!process.env.DATABASE_URL) {
-    return NextResponse.json(
-      { error: "DATABASE_URL is required to create projects." },
-      { status: 503 }
-    );
+    return NextResponse.json(DATABASE_MISSING, { status: 503 });
   }
 
   const form = await request.formData();
   const result = projectSchema.safeParse(parseProjectForm(form));
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+    return validationErrorResponse(result.error);
   }
 
   const { categoryIds, ...data } = result.data;
 
-  const project = await prisma.project.create({
-    data: {
-      ...data,
-      categories: {
-        connect: categoryIds.map((id) => ({ id }))
+  let project;
+  try {
+    project = await prisma.project.create({
+      data: {
+        ...data,
+        categories: {
+          connect: categoryIds.map((id) => ({ id }))
+        }
       }
-    }
-  });
+    });
+  } catch (error) {
+    return databaseErrorResponse(error);
+  }
 
   return NextResponse.redirect(
     new URL(`/admin/projects/${project.slug}`, request.url),

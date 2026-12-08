@@ -3,6 +3,8 @@
  * (no Vercel request-size limit), then images are converted to WebP on the
  * server. In local development it falls back to a multipart POST.
  */
+import { readApiError } from "@/lib/api-error-client";
+
 async function readJson(response: Response) {
   try {
     return (await response.json()) as Record<string, unknown>;
@@ -11,26 +13,23 @@ async function readJson(response: Response) {
   }
 }
 
-function errorFrom(data: Record<string, unknown>, fallback: string) {
-  return new Error(typeof data.error === "string" ? data.error : fallback);
-}
-
 export async function uploadMedia(file: File): Promise<string> {
   const prepareResponse = await fetch("/api/admin/media/upload-url", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ fileType: file.type, fileSize: file.size })
   });
+  if (!prepareResponse.ok) {
+    throw await readApiError(prepareResponse, "Impossible de préparer l’upload.");
+  }
   const target = await readJson(prepareResponse);
-  if (!prepareResponse.ok) throw errorFrom(target, "Impossible de préparer l’upload.");
 
   if (target.mode === "local") {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch("/api/admin/media", { method: "POST", body });
-    const data = await readJson(response);
-    if (!response.ok) throw errorFrom(data, "Upload impossible.");
-    return data.url as string;
+    if (!response.ok) throw await readApiError(response, "Upload impossible.");
+    return (await readJson(response)).url as string;
   }
 
   const body = new FormData();
@@ -42,12 +41,7 @@ export async function uploadMedia(file: File): Promise<string> {
     body
   });
   if (!uploadResponse.ok) {
-    const data = await readJson(uploadResponse);
-    const message =
-      (typeof data.message === "string" && data.message) ||
-      (typeof data.error === "string" && data.error) ||
-      "L’envoi vers le stockage a échoué.";
-    throw new Error(message);
+    throw await readApiError(uploadResponse, "L’envoi vers le stockage a échoué.");
   }
 
   if (!target.needsFinalize) return target.publicUrl as string;
@@ -57,7 +51,8 @@ export async function uploadMedia(file: File): Promise<string> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ objectPath: target.objectPath })
   });
-  const finalized = await readJson(finalizeResponse);
-  if (!finalizeResponse.ok) throw errorFrom(finalized, "Conversion de l’image impossible.");
-  return finalized.url as string;
+  if (!finalizeResponse.ok) {
+    throw await readApiError(finalizeResponse, "Conversion de l’image impossible.");
+  }
+  return (await readJson(finalizeResponse)).url as string;
 }

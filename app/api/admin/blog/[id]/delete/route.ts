@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
+import { DATABASE_MISSING, UNAUTHORIZED, databaseErrorResponse } from "@/lib/api-errors";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(
@@ -7,15 +8,19 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(UNAUTHORIZED, { status: 401 });
   }
 
   if (!process.env.DATABASE_URL) {
-    return NextResponse.json({ error: "DATABASE_URL required." }, { status: 503 });
+    return NextResponse.json(DATABASE_MISSING, { status: 503 });
   }
 
   const { id } = await params;
-  await prisma.article.delete({ where: { id } });
+  try {
+    await prisma.article.delete({ where: { id } });
+  } catch (error) {
+    return databaseErrorResponse(error);
+  }
 
   return NextResponse.redirect(new URL("/admin/blog", request.url), 303);
 }

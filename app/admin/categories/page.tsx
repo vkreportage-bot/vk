@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { isAdmin } from "@/lib/auth";
 import { getCategories } from "@/lib/repository";
+import { AdminForm } from "@/components/admin/admin-form";
 
 export default async function CategoriesPage() {
   if (!(await isAdmin())) redirect("/admin/login");
@@ -26,7 +27,7 @@ export default async function CategoriesPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-black/35">
             Nouvelle catégorie
           </p>
-          <form action="/api/admin/categories" method="post" className="mt-5 space-y-5">
+          <AdminForm action="/api/admin/categories" className="mt-5 space-y-5">
             <label className="block">
               <span className="text-xs font-medium text-black/55">Nom</span>
               <input
@@ -48,7 +49,7 @@ export default async function CategoriesPage() {
             <button className="inline-flex min-h-11 items-center gap-2 rounded-full bg-black px-5 text-sm font-medium text-white transition hover:bg-black/80">
               <Plus size={16} /> Créer la catégorie
             </button>
-          </form>
+          </AdminForm>
         </div>
 
         <div>

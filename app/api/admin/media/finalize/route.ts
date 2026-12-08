@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   if (!(await isAdmin())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Session expirée. Reconnectez-vous." }, { status: 401 });
   }
 
   try {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ url });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not process upload." },
+      { error: error instanceof Error ? error.message : "Conversion de l’image impossible." },
       { status: 400 }
     );
   }
